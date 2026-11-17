@@ -1,13 +1,9 @@
 import React from "react"
 import Image from "next/image"
-import { createClient } from '@/lib/supabase/server'
 import { BackButton } from "@/components/common/BackButton"
 import { Footer } from "@/components/layout/Footer"
 
-export default async function StudentLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const { data: { session } } = await supabase.auth.getSession();
-  const user = session?.user;
+export default function StudentLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex flex-col min-h-[calc(100vh-4rem)] relative font-sans">

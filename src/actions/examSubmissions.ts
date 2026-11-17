@@ -1,7 +1,6 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
-import { generateContentWithFallback, parseAIResponse } from '@/lib/gemini';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -17,6 +16,7 @@ export interface QuestionResult {
   explanation: string;
   aiFeedback: string;
   // Rich rendering context (from options JSONB)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   rawOptions: Record<string, any>;
 }
 
@@ -217,10 +217,7 @@ export async function submitExam(payload: SubmitExamPayload) {
       return { success: false, error: 'Bài kiểm tra không có câu hỏi.' };
     }
 
-    // 2. Auto-grading process
-    let totalWeight = 0;
-    let earnedWeight = 0;
-
+    // 2. Auto-grading process (parallelized in batches of 5 to avoid AI grading timeouts)
     interface QResult {
       question_id: string;
       order_index: number;
@@ -234,57 +231,75 @@ export async function submitExam(payload: SubmitExamPayload) {
       ai_feedback: string;
       admin_explanation: string;
     }
+
+    const validQuestions = questions
+      .map((q) => ({ q, parsedQ: parseOptions(q) }))
+      .filter(({ parsedQ }) => parsedQ && typeof parsedQ === 'object' && Object.keys(parsedQ).length > 0);
+
+    let totalWeight = 0;
+    let earnedWeight = 0;
     const questionResults: QResult[] = [];
+    const GRADE_BATCH_SIZE = 5;
 
-    for (const q of questions) {
-      const parsedQ = q.options as any;
-      if (!parsedQ || typeof parsedQ !== 'object') continue;
+    for (let start = 0; start < validQuestions.length; start += GRADE_BATCH_SIZE) {
+      const batch = validQuestions.slice(start, start + GRADE_BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async ({ q, parsedQ }) => {
+          const weight = parsedQ.score || 1;
+          const userAnswer = payload.answers[q.id]?.trim() ?? '';
+          const qType = parsedQ.question_type || q.type;
+          const questionText = parsedQ.question || parsedQ.content || 'Câu hỏi';
+          const adminExplanation = parsedQ.explanation || q.explanation || '';
 
-      const weight = parsedQ.score || 1;
-      totalWeight += weight;
+          if (!userAnswer) {
+            return {
+              weight,
+              earned: 0,
+              result: {
+                question_id: q.id,
+                order_index: q.order_index ?? 0,
+                question_text: questionText,
+                question_type: qType,
+                correct_answer: '',
+                user_answer: '',
+                is_correct: false,
+                earned_score: 0,
+                max_score: weight,
+                ai_feedback: 'Học viên bỏ câu này.',
+                admin_explanation: adminExplanation,
+              } as QResult,
+            };
+          }
 
-      const userAnswer = payload.answers[q.id]?.trim() ?? '';
-      const qType = parsedQ.question_type || q.type;
-      const questionText = parsedQ.question || parsedQ.content || 'Câu hỏi';
-      const adminExplanation = parsedQ.explanation || q.explanation || '';
+          const { qCorrectAnswer, qIsCorrect, qEarned, qAiFeedback } = await evaluateQuestionAnswer(
+            qType, parsedQ, questionText, userAnswer, weight
+          );
 
-      if (!userAnswer) {
-        questionResults.push({
-          question_id: q.id,
-          order_index: q.order_index ?? 0,
-          question_text: questionText,
-          question_type: qType,
-          correct_answer: '',
-          user_answer: '',
-          is_correct: false,
-          earned_score: 0,
-          max_score: weight,
-          ai_feedback: 'Học viên bỏ câu này.',
-          admin_explanation: adminExplanation,
-        });
-        continue;
-      }
-
-      // Delegate grading to the dedicated helper function
-      const { qCorrectAnswer, qIsCorrect, qEarned, qAiFeedback } = await evaluateQuestionAnswer(
-        qType, parsedQ, questionText, userAnswer, weight
+          return {
+            weight,
+            earned: qEarned,
+            result: {
+              question_id: q.id,
+              order_index: q.order_index ?? 0,
+              question_text: questionText,
+              question_type: qType,
+              correct_answer: qCorrectAnswer,
+              user_answer: userAnswer,
+              is_correct: qIsCorrect,
+              earned_score: parseFloat(qEarned.toFixed(4)),
+              max_score: weight,
+              ai_feedback: qAiFeedback || (qIsCorrect === true ? 'Đúng.' : qIsCorrect === false ? `Sai. Đáp án đúng: "${qCorrectAnswer}".` : ''),
+              admin_explanation: adminExplanation,
+            } as QResult,
+          };
+        })
       );
 
-      earnedWeight += qEarned;
-
-      questionResults.push({
-        question_id: q.id,
-        order_index: q.order_index ?? 0,
-        question_text: questionText,
-        question_type: qType,
-        correct_answer: qCorrectAnswer,
-        user_answer: userAnswer,
-        is_correct: qIsCorrect,
-        earned_score: parseFloat(qEarned.toFixed(4)),
-        max_score: weight,
-        ai_feedback: qAiFeedback || (qIsCorrect === true ? 'Đúng.' : qIsCorrect === false ? `Sai. Đáp án đúng: "${qCorrectAnswer}".` : ''),
-        admin_explanation: adminExplanation,
-      });
+      for (const item of batchResults) {
+        totalWeight += item.weight;
+        earnedWeight += item.earned;
+        questionResults.push(item.result);
+      }
     }
 
     // Quy đổi ra thang điểm 10

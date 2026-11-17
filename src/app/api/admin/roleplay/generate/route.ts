@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { generateContentWithFallback, parseAIResponse } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    try {
+      await requireAdmin();
+    } catch (authErr) {
+      const msg = authErr instanceof Error ? authErr.message : "Unauthorized";
+      const status = msg.startsWith("Forbidden") ? 403 : 401;
+      return NextResponse.json({ error: msg }, { status });
     }
+
+    const supabase = await createClient();
 
     const { level, topic } = await request.json();
 
@@ -128,7 +133,17 @@ ${aiInstruction}
       },
     }, "gemini-3.8-flash");
 
-    const scenario = parseAIResponse(response.text);
+    interface GeneratedRoleplayScenario {
+      id?: string;
+      title: string;
+      description?: string;
+      level?: string;
+      ai_role: string;
+      context: string;
+      first_message: string;
+      objectives: Array<{ id?: string; description?: string; hint_vi?: string; hint_ru?: string }>;
+    }
+    const scenario = parseAIResponse<GeneratedRoleplayScenario>(response.text);
 
     // Validate cơ bản
     if (!scenario || !scenario.title || !scenario.objectives || !Array.isArray(scenario.objectives)) {
@@ -136,7 +151,7 @@ ${aiInstruction}
     }
 
     // Tự động generate ID cho các objectives nếu AI quên
-    scenario.objectives = scenario.objectives.map((obj: any, index: number) => ({
+    scenario.objectives = scenario.objectives.map((obj, index: number) => ({
       ...obj,
       id: obj.id || `obj${index + 1}`
     }));

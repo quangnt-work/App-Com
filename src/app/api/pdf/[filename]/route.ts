@@ -12,9 +12,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   }
 
   try {
-    // SECURITY FIX: Validate that the URL originates from our Supabase storage
+    // SECURITY FIX: Validate origin strictly using URL parser (prevent startsWith domain bypass)
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!supabaseUrl || !fileUrl.startsWith(supabaseUrl)) {
+    if (!supabaseUrl) {
+      return new NextResponse('Server configuration error', { status: 500 });
+    }
+    let parsedFileUrl: URL;
+    let parsedSupabaseUrl: URL;
+    try {
+      parsedFileUrl = new URL(fileUrl);
+      parsedSupabaseUrl = new URL(supabaseUrl);
+    } catch {
+      return new NextResponse('Invalid URL', { status: 400 });
+    }
+    if (
+      parsedFileUrl.origin !== parsedSupabaseUrl.origin ||
+      !parsedFileUrl.pathname.startsWith('/storage/v1/object/')
+    ) {
       return new NextResponse('Invalid or forbidden URL', { status: 403 });
     }
 
@@ -32,7 +46,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
         'Content-Disposition': `inline; filename="${encodeURIComponent(filename)}"`,
       },
     });
-  } catch (error) {
+  } catch {
     return new NextResponse('Error fetching PDF', { status: 500 });
   }
 }

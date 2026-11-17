@@ -50,7 +50,7 @@ export async function generateContentWithFallback(
     : [preferredModelOrModels, ...AUDIO_MODELS_FALLBACK.filter(m => m !== preferredModelOrModels)];
 
   let attempts = 0;
-  let lastError: any = null;
+  let lastError: unknown = null;
 
   while (attempts < maxRetries) {
     const apiKey = getNextApiKey();
@@ -63,10 +63,11 @@ export async function generateContentWithFallback(
         model: modelToUse
       });
       return response;
-    } catch (error: any) {
+    } catch (error: unknown) {
       lastError = error;
-      const status = error?.status || error?.response?.status;
-      const errorString = error?.message?.toLowerCase() || JSON.stringify(error).toLowerCase();
+      const errObj = error as { status?: number; response?: { status?: number }; message?: string };
+      const status = errObj?.status || errObj?.response?.status;
+      const errorString = errObj?.message?.toLowerCase() || JSON.stringify(error).toLowerCase();
       
       // Check for Rate Limit (429), Quota Exhausted, Service Unavailable (503), or Unavailable Model (404)
       if (
@@ -94,14 +95,15 @@ export async function generateContentWithFallback(
     }
   }
 
-  throw new Error(`Gemini API Error after ${maxRetries} attempts: ${lastError?.message || lastError}`);
+  const lastErrMsg = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`Gemini API Error after ${maxRetries} attempts: ${lastErrMsg}`);
 }
 
 /**
  * Utility function to securely parse JSON from AI responses.
  * Uses Regex to extract the JSON block and strips markdown fences.
  */
-export function parseAIResponse<T = any>(text: string | null | undefined, fallbackDefault: T | null = null): T {
+export function parseAIResponse<T = unknown>(text: string | null | undefined, fallbackDefault: T | null = null): T {
   if (!text) {
     if (fallbackDefault !== null) return fallbackDefault;
     throw new Error("AI không trả về nội dung.");
@@ -121,7 +123,7 @@ export function parseAIResponse<T = any>(text: string | null | undefined, fallba
 
   try {
     return JSON.parse(jsonMatch[0]) as T;
-  } catch (_error) {
+  } catch {
     console.error("Lỗi Parse JSON từ AI:", jsonMatch[0]);
     if (fallbackDefault !== null) return fallbackDefault;
     throw new Error("AI trả về dữ liệu không hợp lệ, không thể phân tích.");

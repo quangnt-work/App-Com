@@ -41,44 +41,61 @@ export const StudentRepository = {
       return { data: [], count: count ?? 0, error: null };
     }
 
-    // Step 2: Get emails from auth.users via supabase admin (using profiles.id = auth user id)
-    // We get submission stats for these profile IDs
+    // Step 2: Aggregate exam stats for these profile IDs (via RPC if available, fallback to query)
     const profileIds = profiles.map((p) => p.id);
 
-    const { data: submissions, error: submissionsError } = await supabase
-      .from("exam_submissions")
-      .select("user_id, score, total_score, status")
-      .in("user_id", profileIds)
-      .in("status", ["completed", "graded"]);
-
-    if (submissionsError) {
-      console.error("Failed to fetch submissions:", submissionsError.message);
-    }
-
-    // Step 3: Aggregate exam stats per user
     const statsMap = new Map<
       string,
-      { examCount: number; highestScore: number | null; highestTotal: number | null }
+      { examCount: number; highestScore: number | null }
     >();
 
-    for (const sub of submissions ?? []) {
-      if (!sub.user_id) continue;
-      const current = statsMap.get(sub.user_id) ?? {
-        examCount: 0,
-        highestScore: null,
-        highestTotal: null,
-      };
+    const { data: rpcRows, error: rpcError } = await (
+      supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: { p_user_ids: string[] }
+        ) => Promise<{
+          data: Array<{ user_id: string; exam_count: number; highest_score: number | null }> | null;
+          error: unknown;
+        }>;
+      }
+    ).rpc("get_students_exam_stats", { p_user_ids: profileIds });
 
-      current.examCount += 1;
+    if (!rpcError && Array.isArray(rpcRows)) {
+      for (const row of rpcRows) {
+        statsMap.set(row.user_id, {
+          examCount: Number(row.exam_count) || 0,
+          highestScore: row.highest_score ?? null,
+        });
+      }
+    } else {
+      const { data: submissions, error: submissionsError } = await supabase
+        .from("exam_submissions")
+        .select("user_id, score, status")
+        .in("user_id", profileIds)
+        .in("status", ["completed", "graded"]);
 
-      const score = sub.score ?? null;
-      if (score !== null) {
-        current.highestScore =
-          current.highestScore === null ? score : Math.max(current.highestScore, score);
-        current.highestTotal = sub.total_score ?? current.highestTotal;
+      if (submissionsError) {
+        console.error("Failed to fetch submissions:", submissionsError.message);
       }
 
-      statsMap.set(sub.user_id, current);
+      for (const sub of submissions ?? []) {
+        if (!sub.user_id) continue;
+        const current = statsMap.get(sub.user_id) ?? {
+          examCount: 0,
+          highestScore: null,
+        };
+
+        current.examCount += 1;
+
+        const score = sub.score ?? null;
+        if (score !== null) {
+          current.highestScore =
+            current.highestScore === null ? score : Math.max(current.highestScore, score);
+        }
+
+        statsMap.set(sub.user_id, current);
+      }
     }
 
     // Step 4: Assemble final result
@@ -88,7 +105,6 @@ export const StudentRepository = {
       const stats = statsMap.get(profile.id) ?? {
         examCount: 0,
         highestScore: null,
-        highestTotal: null,
       };
 
       return {

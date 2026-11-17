@@ -71,7 +71,7 @@ BẮT BUỘC trả về JSON array với đúng format sau:
         responseMimeType: "application/json",
         temperature: 0.9, // Cao để đảm bảo câu hỏi khác nhau mỗi lần
       },
-    }, "gemini-3.1-flash-lite");
+    }, "gemini-3.5-flash-lite");
 
     const questions = parseAIResponse(response.text);
 

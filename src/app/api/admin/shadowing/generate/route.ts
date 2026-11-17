@@ -59,7 +59,7 @@ Trả về kết quả 100% dưới định dạng JSON array:
           temperature: 0.7, // Sáng tạo hơn một chút
         },
       },
-      "gemini-3.1-flash-lite" // Sử dụng flash-lite hoặc model đang hoạt động trên hệ thống
+      "gemini-3.8-flash"
     );
 
     const sentences: Array<{ ru: string; vi: string }> = parseAIResponse(response.text);

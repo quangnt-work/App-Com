@@ -4,12 +4,29 @@
 
 import { NextResponse } from "next/server";
 import { generateContentWithFallback, parseAIResponse, AUDIO_MODELS_FALLBACK } from "@/lib/gemini";
+import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import Groq from "groq-sdk";
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const SpeechEvaluationSchema = z.object({
+  transcript: z.string().optional().default(""),
+  score: z.coerce.number().min(0).max(10),
+  feedback: z.string().default(""),
+  errors: z.array(z.string()).optional().default([]),
+  stress_guide: z.string().optional(),
+});
 
 export async function POST(request: Request) {
   try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Vui lòng đăng nhập để sử dụng tính năng AI." },
+        { status: 401 }
+      );
+    }
+
     const formData = await request.formData();
     const targetText = (formData.get("targetText") as string) || "";
     let studentText = (formData.get("studentText") as string) || "";
@@ -78,13 +95,15 @@ BẮT BUỘC trả về định dạng JSON chính xác như sau, không kèm b�
           AUDIO_MODELS_FALLBACK
         );
 
-        const resultJson = parseAIResponse(response.text, {});
-        return NextResponse.json(resultJson, { status: 200 });
+        const rawJson = parseAIResponse(response.text);
+        const validated = SpeechEvaluationSchema.parse(rawJson);
+        return NextResponse.json(validated, { status: 200 });
       } catch (audioErr) {
         console.warn("Lỗi khi chấm audio trực tiếp với Gemini, fallback sang STT:", audioErr);
         // Fallback: Nếu không bóc băng được bằng Audio, thử bóc băng qua Groq Whisper
-        if (!studentText && audioFile) {
+        if (!studentText && audioFile && process.env.GROQ_API_KEY) {
           try {
+            const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
             const transcription = await groq.audio.transcriptions.create({
               file: audioFile,
               model: "whisper-large-v3",
@@ -143,8 +162,9 @@ BẮT BUỘC trả về JSON chính xác:
       AUDIO_MODELS_FALLBACK
     );
 
-    const resultJson = parseAIResponse(response.text, {});
-    return NextResponse.json(resultJson, { status: 200 });
+    const rawJson = parseAIResponse(response.text);
+    const validated = SpeechEvaluationSchema.parse(rawJson);
+    return NextResponse.json(validated, { status: 200 });
   } catch (error) {
     console.error("Lỗi xử lý đánh giá:", error);
     return NextResponse.json({ error: "Đã có lỗi xảy ra khi gọi AI" }, { status: 500 });

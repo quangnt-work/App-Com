@@ -70,6 +70,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
   
   // Dùng ref để giải quyết Race Condition (tránh set state khi đã qua câu khác)
   const evalIdRef = useRef(0);
+  const comboRef = useRef(0);
 
   // Theo rule mới: Luôn luôn ở chế độ Mù (Blind Mode)
   const isBlindMode = true;
@@ -101,32 +102,18 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
       setCurrentEvaluation(evaluation);
       if (onEvaluationDone) onEvaluationDone();
 
+      const isPassed = evaluation.score >= 8;
+      const nextCombo = isPassed ? comboRef.current + 1 : 0;
+      comboRef.current = nextCombo;
+
       setSession(prev => {
         const newScores = [...prev.scores];
         newScores[actualIndex] = evaluation.score;
         const newEvaluations = [...prev.evaluations];
         newEvaluations[actualIndex] = evaluation;
 
-        let newCombo = prev.combo;
-        let newMaxCombo = prev.maxCombo;
-
-        if (evaluation.score >= 8) {
-          newCombo += 1;
-          newMaxCombo = Math.max(newMaxCombo, newCombo);
-          toast.success(`Tuyệt vời! +1 Combo (${newCombo})`, { position: 'top-center' });
-        } else {
-          newCombo = 0;
-          // Tăng số lần sai ở câu hiện tại
-          setFailuresOnCurrent(f => {
-             const newFailures = f + 1;
-             if (newFailures === 3) {
-                toast.info('Bạn đã sai 3 lần. Hiển thị gợi ý câu mẫu!', { position: 'top-center' });
-             } else {
-                toast.error('Chưa chính xác lắm, hãy thử lại!', { position: 'top-center' });
-             }
-             return newFailures;
-          });
-        }
+        const newCombo = isPassed ? prev.combo + 1 : 0;
+        const newMaxCombo = Math.max(prev.maxCombo, newCombo);
 
         return {
           scores: newScores,
@@ -136,6 +123,20 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
           totalAttempts: prev.totalAttempts + 1,
         };
       });
+
+      if (isPassed) {
+        toast.success(`Tuyệt vời! +1 Combo (${nextCombo})`, { position: 'top-center' });
+      } else {
+        setFailuresOnCurrent(f => {
+          const newFailures = f + 1;
+          if (newFailures === 3) {
+            toast.info('Bạn đã sai 3 lần. Hiển thị gợi ý câu mẫu!', { position: 'top-center' });
+          } else {
+            toast.error('Chưa chính xác lắm, hãy thử lại!', { position: 'top-center' });
+          }
+          return newFailures;
+        });
+      }
 
     } catch (error) {
       console.error('Evaluation error:', error);
@@ -172,6 +173,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
 
   const handleRestart = useCallback(() => {
     evalIdRef.current++;
+    comboRef.current = 0;
     setIsEvaluating(false);
     
     setCurrentIndex(0);
@@ -191,6 +193,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
 
   const handleRetryWeak = useCallback((weakIndices: number[]) => {
     evalIdRef.current++;
+    comboRef.current = 0;
     setIsEvaluating(false);
     
     setRetryIndices(weakIndices);

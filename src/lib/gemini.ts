@@ -20,27 +20,28 @@ function getNextApiKey(): string {
   return key;
 }
 
-// Model Fallback chains tailored to available AI Studio quotas
+// Model Fallback chains tailored to current Gemini API lineup
 export const AUDIO_MODELS_FALLBACK = [
-  "gemini-flash-lite-latest",
+  "gemini-3.8-flash",
   "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite",
-  "gemini-2.5-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
 ];
 
 export const TEXT_MODELS_FALLBACK = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
   "gemma-4-31b-it",
   "gemma-4-26b-a4b-it",
-  "gemini-flash-lite-latest",
 ];
 
 /**
  * Wrapper for generating content with Gemini.
- * It automatically rotates API keys and falls back across specified models if 429/503 errors occur.
+ * It automatically rotates API keys and falls back across specified models if 429/503/404 errors occur.
  */
 export async function generateContentWithFallback(
   params: Omit<GenerateContentParameters, "model">, 
-  preferredModelOrModels: string | string[] = "gemini-flash-lite-latest",
+  preferredModelOrModels: string | string[] = "gemini-3.5-flash-lite",
   maxRetries: number = 4
 ): Promise<GenerateContentResponse> {
   
@@ -67,12 +68,15 @@ export async function generateContentWithFallback(
       const status = error?.status || error?.response?.status;
       const errorString = error?.message?.toLowerCase() || JSON.stringify(error).toLowerCase();
       
-      // Check for Rate Limit (429), Quota Exhausted, or Service Unavailable (503/High Demand)
+      // Check for Rate Limit (429), Quota Exhausted, Service Unavailable (503), or Unavailable Model (404)
       if (
         status === 429 || 
         status === 503 || 
+        status === 404 ||
         errorString.includes("429") || 
         errorString.includes("503") || 
+        errorString.includes("404") ||
+        errorString.includes("not found") ||
         errorString.includes("quota") || 
         errorString.includes("high demand") ||
         errorString.includes("temporarily unavailable")

@@ -103,6 +103,7 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
     interimTranscript,
     audioBlob,
     audioUrl,
+    mediaStream,
     startRecording,
     stopRecording,
     resetTranscript,
@@ -358,7 +359,7 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
           </div>
           
           {/* Audio Visualizer */}
-          <AudioVisualizer isRecording={isRecording} />
+          <AudioVisualizer isRecording={isRecording} stream={mediaStream} />
 
           {/* Control Buttons */}
           <div className="flex justify-center gap-4 mb-10">

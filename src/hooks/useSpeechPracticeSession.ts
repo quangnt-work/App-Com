@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import stringSimilarity from 'string-similarity';
 import { EvaluationResult } from '@/types/ai-practice';
@@ -67,26 +67,7 @@ export function useSpeechPracticeSession({
     setIsEvaluating(false);
   }, []);
 
-  useEffect(() => {
-    if (!isRecording && transcript) {
-      evaluateSpeechLocally(transcript, currentTargetText);
-    }
-  }, [isRecording, transcript, currentTargetText, evaluateSpeechLocally]);
-
-  const toggleRecording = useCallback(() => {
-    if (!isSupported) {
-      toast.error('Trình duyệt của bạn không hỗ trợ nhận diện giọng nói. Vui lòng dùng Chrome/Edge.');
-      return;
-    }
-
-    if (isRecording) {
-      stopRecording();
-    } else {
-      resetTranscript();
-      setEvaluation(null);
-      startRecording();
-    }
-  }, [isSupported, isRecording, stopRecording, resetTranscript, startRecording]);
+  const prevRecordingRef = useRef(false);
 
   const requestAiAnalysis = useCallback(async () => {
     if (!transcript && !audioBlob) return;
@@ -94,7 +75,8 @@ export function useSpeechPracticeSession({
     try {
       const formData = new FormData();
       if (audioBlob && audioBlob.size > 0) {
-        formData.append('audio', audioBlob, 'recording.webm');
+        const ext = audioBlob.type.includes('mp4') ? 'mp4' : 'webm';
+        formData.append('audio', audioBlob, `recording.${ext}`);
       }
       formData.append('targetText', currentTargetText);
       if (transcript) {
@@ -136,6 +118,34 @@ export function useSpeechPracticeSession({
       setIsEvaluating(false);
     }
   }, [transcript, audioBlob, currentTargetText]);
+
+  useEffect(() => {
+    const justStopped = prevRecordingRef.current && !isRecording;
+    prevRecordingRef.current = isRecording;
+
+    if (!justStopped) return;
+
+    if (transcript.trim()) {
+      evaluateSpeechLocally(transcript, currentTargetText);
+    } else if (audioBlob && audioBlob.size > 0) {
+      requestAiAnalysis();
+    }
+  }, [isRecording, transcript, audioBlob, currentTargetText, evaluateSpeechLocally, requestAiAnalysis]);
+
+  const toggleRecording = useCallback(() => {
+    if (!isSupported) {
+      toast.error('Trình duyệt của bạn không hỗ trợ ghi âm. Vui lòng dùng Chrome/Edge/Safari.');
+      return;
+    }
+
+    if (isRecording) {
+      stopRecording();
+    } else {
+      resetTranscript();
+      setEvaluation(null);
+      startRecording();
+    }
+  }, [isSupported, isRecording, stopRecording, resetTranscript, startRecording]);
 
   const handleNext = useCallback(() => {
     if (isLastItem) {

@@ -60,14 +60,15 @@ export async function POST(request: Request) {
     // CASE A: Có Audio thực tế -> Gemini nghe trực tiếp (Chân thật 100%)
     // =========================================================================
     if (hasAudio) {
-      const audioPart = {
-        inlineData: {
-          mimeType: mimeType || "audio/webm",
-          data: audioBase64,
-        },
-      };
+      try {
+        const audioPart = {
+          inlineData: {
+            mimeType: mimeType || "audio/webm",
+            data: audioBase64,
+          },
+        };
 
-      const audioPrompt = `Bạn là chuyên gia ngữ âm học tiếng Nga (Russian Phonetics Examiner) cực kỳ khắt khe.
+        const audioPrompt = `Bạn là chuyên gia ngữ âm học tiếng Nga (Russian Phonetics Examiner) cực kỳ khắt khe.
 Nhiệm vụ: Lắng nghe đoạn ghi âm của học viên và so sánh với câu mẫu chuẩn: "${targetText}".
 
 YÊU CẦU ĐÁNH GIÁ KHẮT KHE (KHÔNG ĐƯỢC AUTO-CORRECT):
@@ -100,34 +101,40 @@ BẮT BUỘC trả về định dạng JSON thuần túy (không kèm markdown t
   "stress_guide": "<câu mẫu có gắn dấu trọng âm sắc nhọn, ví dụ: Спаси́бо большóе>"
 }`;
 
-      const response = await generateContentWithFallback(
-        {
-          contents: [
-            {
-              role: "user",
-              parts: [audioPart, { text: audioPrompt }],
+        const response = await generateContentWithFallback(
+          {
+            contents: [
+              {
+                role: "user",
+                parts: [audioPart, { text: audioPrompt }],
+              },
+            ],
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
             },
-          ],
-          config: {
-            responseMimeType: "application/json",
-            temperature: 0.1,
           },
-        },
-        AUDIO_MODELS_FALLBACK
-      );
+          AUDIO_MODELS_FALLBACK
+        );
 
-      const data = parseAIResponse(response.text);
-      const validatedData = EvaluationSchema.parse(data);
+        const data = parseAIResponse(response.text);
+        const validatedData = EvaluationSchema.parse(data);
 
-      return NextResponse.json({
-        score: validatedData.score,
-        transcript: validatedData.transcript || studentText || "",
-        word_analysis: validatedData.word_analysis,
-        feedback: validatedData.feedback,
-        pronunciation_tips: validatedData.pronunciation_tips ?? "",
-        stress_guide: validatedData.stress_guide ?? "",
-        evaluated_by: "ai",
-      });
+        return NextResponse.json({
+          score: validatedData.score,
+          transcript: validatedData.transcript || studentText || "",
+          word_analysis: validatedData.word_analysis,
+          feedback: validatedData.feedback,
+          pronunciation_tips: validatedData.pronunciation_tips ?? "",
+          stress_guide: validatedData.stress_guide ?? "",
+          evaluated_by: "ai",
+        });
+      } catch (audioErr) {
+        if (!studentText?.trim()) {
+          throw audioErr;
+        }
+        console.warn("Shadowing Gemini audio failed, falling back to studentText:", audioErr);
+      }
     }
 
     // =========================================================================

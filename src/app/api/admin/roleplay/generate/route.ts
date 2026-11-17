@@ -126,7 +126,7 @@ ${aiInstruction}
         responseMimeType: "application/json",
         temperature: 0.9, // Cao để tăng tính sáng tạo và đa dạng
       },
-    }, "gemini-3.1-flash-lite");
+    }, "gemini-3.8-flash");
 
     const scenario = parseAIResponse(response.text);
 

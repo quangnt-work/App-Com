@@ -124,7 +124,7 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON CHUẨN XÁC, KHÔNG G
         responseMimeType: "application/json",
         temperature: 0.1,
       },
-    }, "gemini-3.1-flash-lite");
+    }, "gemini-3.5-flash-lite");
 
     const wordData = parseAIResponse(response.text);
 

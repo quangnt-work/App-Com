@@ -30,7 +30,7 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) =>
+          cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           )
           
@@ -49,47 +49,51 @@ export async function updateSession(request: NextRequest) {
   )
 
   // ==========================================
-  // 3. TỐI ƯU HIỆU NĂNG: Dùng getSession() thay vì getUser()
-  // getSession() giải mã JWT ngay lập tức ở phía Server (không tốn mạng = tốc độ siêu tốc)
-  // Chỉ khi token hết hạn nó mới tự động gọi mạng để refresh.
+  // 3. Xác thực người dùng qua getUser() (an toàn, verify chữ ký JWT với Supabase Auth)
   // ==========================================
-  const { data: { session } } = await supabase.auth.getSession()
-  const user = session?.user
+  const { data: { user } } = await supabase.auth.getUser()
 
   const path = request.nextUrl.pathname
+  const isAdminRoute = path.startsWith(protectedRoutes.admin)
+  const isStudentRoute = path.startsWith(protectedRoutes.student) || path.startsWith('/ai')
 
   // --- LOGIC BẢO VỆ ROUTE & PHÂN QUYỀN ---
 
   // CASE A: Chưa đăng nhập
   if (!user) {
-    // Nếu cố vào trang Admin hoặc Student -> Đá về Login
-    if (path.startsWith(protectedRoutes.admin) || path.startsWith(protectedRoutes.student)) {
+    // Nếu cố vào trang Admin hoặc Student (bao gồm rewrite /ai/*) -> Đá về Login
+    if (isAdminRoute || isStudentRoute) {
       const url = request.nextUrl.clone()
       url.pathname = protectedRoutes.login
-      // (Optional) Lưu lại trang họ muốn vào để redirect lại sau khi login xong
-      // url.searchParams.set('next', path) 
       return NextResponse.redirect(url)
     }
   }
 
   // CASE B: Đã đăng nhập
   if (user) {
-    // Lấy Role từ user_metadata (đọc trực tiếp từ JWT Token siêu nhanh)
-    const role = user.user_metadata?.role || 'student' // mặc định là student nếu không có role
+    // Chỉ kiểm tra role từ app_metadata hoặc bảng profiles (không dùng user_metadata vì client có thể tự sửa)
+    let role: string | undefined =
+      typeof user.app_metadata?.role === 'string' ? user.app_metadata.role : undefined
+
+    if (!role && (isAdminRoute || path === protectedRoutes.login || path === protectedRoutes.register)) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single()
+      role = profile?.role ?? 'student'
+    }
+
     const isAdmin = role === 'admin' || role === 'ADMIN'
 
     // 1. Nếu đang ở trang Auth (Login/Register) -> Redirect về trang dashboard tương ứng
     if (path === protectedRoutes.login || path === protectedRoutes.register) {
       const url = request.nextUrl.clone()
-      if (isAdmin) {
-        url.pathname = '/admin/dashboard'
-      } else {
-        url.pathname = '/' // Trang chủ chứa danh sách các module lớn
-      }
+      url.pathname = isAdmin ? '/admin/dashboard' : '/'
       return NextResponse.redirect(url)
     }
 
-    if (path.startsWith(protectedRoutes.admin) && !isAdmin) {
+    if (isAdminRoute && !isAdmin) {
       const url = request.nextUrl.clone()
       url.pathname = '/' // Trả về trang chủ nếu không có quyền admin
       return NextResponse.redirect(url)

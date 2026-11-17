@@ -76,7 +76,13 @@ Lưu ý:
       },
     }, TEXT_MODELS_FALLBACK);
 
-    const data = parseAIResponse(response.text);
+    interface RoleplayChatAIResult {
+      reply: string;
+      reply_vi?: string | null;
+      completed_objectives?: string[];
+      correction?: string | null;
+    }
+    const data = parseAIResponse<RoleplayChatAIResult>(response.text);
 
     return NextResponse.json({
       success: true,

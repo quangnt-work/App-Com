@@ -113,7 +113,7 @@ export function gradeFillInBlank(parsedQ: any, userAnswer: string, weight: numbe
 }
 
 export async function gradeEssayWithAI(parsedQ: any, questionText: string, userAnswer: string, weight: number) {
-  let aiScoreRatio = 0.5;
+  let aiScoreRatio = 0;
   const sampleAnswer = parsedQ.sample_answer || parsedQ.correct_answer || 'Không có';
   const contextText = parsedQ.passage ? `\nĐoạn văn tham khảo:\n${parsedQ.passage}` : '';
   let qAiFeedback = '';
@@ -140,12 +140,17 @@ Bài làm của học sinh: ${userAnswer}`;
       },
     }, TEXT_MODELS_FALLBACK);
 
-    const parsed = parseAIResponse(response.text, { score: 0, feedback: 'Đã chấm điểm.' });
-    const score10 = Number(parsed.score) || 0;
+    const parsed = parseAIResponse<{ score?: number; feedback?: string }>(response.text);
+    const score10 = Number(parsed.score);
+    if (!Number.isFinite(score10)) {
+      throw new Error("AI trả về điểm số không hợp lệ.");
+    }
     aiScoreRatio = Math.max(0, Math.min(10, score10)) / 10;
     qAiFeedback = parsed.feedback || 'Đã chấm điểm.';
   } catch (e) {
     console.error("Essay AI Grading Error:", e);
+    aiScoreRatio = 0;
+    qAiFeedback = 'Hệ thống AI tạm thời quá tải, câu trả lời đang chờ giáo viên chấm lại.';
   }
 
   return { qCorrectAnswer: sampleAnswer, qIsCorrect: null, qEarned: weight * aiScoreRatio, qAiFeedback };

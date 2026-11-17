@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { generateContentWithFallback, parseAIResponse } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/rate-limit";
+import type { Json } from "@/types/database.type";
 
 const dictRateLimit = rateLimit(30, 60000); // 30 req / 1 minute
 
@@ -126,7 +127,16 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON CHUẨN XÁC, KHÔNG G
       },
     }, "gemini-3.5-flash-lite");
 
-    const wordData = parseAIResponse(response.text);
+    interface DictionaryLookupAIResult {
+      russian_word?: string;
+      vietnamese_meaning?: string;
+      word_type?: string;
+      phonetic?: string | null;
+      definition_usage?: string | null;
+      examples?: Json[];
+      grammar_structure?: Json[];
+    }
+    const wordData = parseAIResponse<DictionaryLookupAIResult>(response.text);
 
     const resultPayload = {
       topic_slug: "ai-search",

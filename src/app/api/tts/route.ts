@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     } finally {
       try {
         await fs.promises.unlink(tmpPath);
-      } catch (e) {
+      } catch {
         // ignore if not exists
       }
     }

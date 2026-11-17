@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
 import { generateContentWithFallback, parseAIResponse } from "@/lib/gemini";
 import { EdgeTTS } from "node-edge-tts";
 import os from "os";
@@ -15,15 +16,15 @@ const GenerateSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    // 1. Auth check
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    // 1. Auth & Admin check
+    try {
+      await requireAdmin();
+    } catch (authErr) {
+      const msg = authErr instanceof Error ? authErr.message : "Unauthorized";
+      const status = msg.startsWith("Forbidden") ? 403 : 401;
+      return NextResponse.json({ error: msg }, { status });
     }
-
-    // (Tuỳ chọn: Kiểm tra user có phải Admin không ở đây)
+    const supabase = await createClient();
 
     const body = await request.json();
     const parsed = GenerateSchema.parse(body);
@@ -83,65 +84,73 @@ Trả về kết quả 100% dưới định dạng JSON array:
 
     const topicId = topicData.id;
     const tts = new EdgeTTS({ voice: "ru-RU-DmitryNeural", lang: "ru-RU" });
-    const generatedSentences = [];
 
-    // 4. Sinh Audio và Lưu từng câu
-    // Xử lý tuần tự để không làm quá tải Edge TTS hoặc Supabase Storage
-    for (let i = 0; i < sentences.length; i++) {
-      const sentence = sentences[i];
-      const tmpPath = path.join(os.tmpdir(), `tts-admin-${Date.now()}-${i}.mp3`);
-      
-      try {
-        // Sinh file MP3
-        await tts.ttsPromise(sentence.ru, tmpPath);
-        const audioBuffer = fs.readFileSync(tmpPath);
-        
-        // Tên file trên Storage
-        const fileName = `${topicId}/${i + 1}-${Date.now()}.mp3`;
+    // 4. Sinh Audio và Upload song song theo lô (batch = 4) để tăng tốc ~4x mà không quá tải EdgeTTS
+    const BATCH_SIZE = 4;
+    const sentencePayloads: Array<{
+      topic_id: string;
+      order_index: number;
+      ru: string;
+      vi: string;
+      audio_url: string;
+    }> = [];
 
-        // Upload lên Supabase Storage
-        const { error: uploadError } = await supabase.storage
-          .from("shadowing_audio")
-          .upload(fileName, audioBuffer, {
-            contentType: "audio/mpeg",
-            upsert: false,
-          });
+    for (let start = 0; start < sentences.length; start += BATCH_SIZE) {
+      const batch = sentences.slice(start, start + BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async (sentence, offset) => {
+          const i = start + offset;
+          const tmpPath = path.join(os.tmpdir(), `tts-admin-${Date.now()}-${i}.mp3`);
+          try {
+            await tts.ttsPromise(sentence.ru, tmpPath);
+            const audioBuffer = await fs.promises.readFile(tmpPath);
+            const fileName = `${topicId}/${i + 1}-${Date.now()}.mp3`;
 
-        if (uploadError) throw uploadError;
+            const { error: uploadError } = await supabase.storage
+              .from("shadowing_audio")
+              .upload(fileName, audioBuffer, {
+                contentType: "audio/mpeg",
+                upsert: false,
+              });
 
-        // Lấy public URL
-        const { data: publicUrlData } = supabase.storage
-          .from("shadowing_audio")
-          .getPublicUrl(fileName);
+            if (uploadError) throw uploadError;
 
-        const audioUrl = publicUrlData.publicUrl;
+            const { data: publicUrlData } = supabase.storage
+              .from("shadowing_audio")
+              .getPublicUrl(fileName);
 
-        // Lưu vào DB
-        const { data: sentenceData, error: sentenceError } = await supabase
-          .from("shadowing_sentences")
-          .insert({
-            topic_id: topicId,
-            order_index: i + 1,
-            ru: sentence.ru,
-            vi: sentence.vi,
-            audio_url: audioUrl,
-          })
-          .select()
-          .single();
+            return {
+              topic_id: topicId,
+              order_index: i + 1,
+              ru: sentence.ru,
+              vi: sentence.vi,
+              audio_url: publicUrlData.publicUrl,
+            };
+          } catch (err) {
+            console.error(`Lỗi ở câu ${i + 1}:`, err);
+            return null;
+          } finally {
+            if (fs.existsSync(tmpPath)) {
+              await fs.promises.unlink(tmpPath).catch(() => {});
+            }
+          }
+        })
+      );
 
-        if (sentenceError) throw sentenceError;
-        
-        generatedSentences.push(sentenceData);
-
-      } catch (err) {
-        console.error(`Lỗi ở câu ${i + 1}:`, err);
-        // Có thể chọn continue hoặc break tùy vào business rule. Ở đây ta continue để sinh các câu khác.
-      } finally {
-        // Dọn dẹp file rác
-        if (fs.existsSync(tmpPath)) {
-          fs.unlinkSync(tmpPath);
-        }
+      for (const item of batchResults) {
+        if (item) sentencePayloads.push(item);
       }
+    }
+
+    let generatedSentences: unknown[] = [];
+    if (sentencePayloads.length > 0) {
+      const { data: insertedSentences, error: sentenceError } = await supabase
+        .from("shadowing_sentences")
+        .insert(sentencePayloads)
+        .select();
+
+      if (sentenceError) throw sentenceError;
+      generatedSentences = insertedSentences ?? [];
     }
 
     return NextResponse.json({
@@ -151,10 +160,11 @@ Trả về kết quả 100% dưới định dạng JSON array:
       message: `Đã sinh thành công ${generatedSentences.length}/${sentences.length} câu.`,
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Lỗi hệ thống khi sinh kịch bản.";
     console.error("Admin Generate Error:", error);
     return NextResponse.json(
-      { error: error.message || "Lỗi hệ thống khi sinh kịch bản." },
+      { error: msg },
       { status: 500 }
     );
   }

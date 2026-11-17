@@ -14,12 +14,13 @@ export async function requireAdmin() {
     throw new Error("Unauthorized");
   }
 
-  // Optimize by checking user metadata first if the role is stored there
-  if (user.user_metadata?.role === "admin" || user.user_metadata?.role === "ADMIN") {
+  // Only trust app_metadata (server-controlled) or profiles table, never user_metadata
+  const appRole = user.app_metadata?.role;
+  if (appRole === "admin" || appRole === "ADMIN") {
     return user;
   }
 
-  // Fallback to checking profiles table if metadata doesn't have the role
+  // Fallback to checking profiles table
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")

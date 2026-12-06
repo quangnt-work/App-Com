@@ -3,17 +3,18 @@
 // Nghe trực tiếp audio học viên và so sánh với câu mẫu (targetText)
 
 import { NextResponse } from "next/server";
+import { ThinkingLevel } from "@google/genai";
 import { generateContentWithFallback, parseAIResponse, AUDIO_MODELS_FALLBACK } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import Groq from "groq-sdk";
 
 const SpeechEvaluationSchema = z.object({
-  transcript: z.string().optional().default(""),
+  transcript: z.string().nullish().transform((v) => v ?? ""),
   score: z.coerce.number().min(0).max(10),
-  feedback: z.string().default(""),
-  errors: z.array(z.string()).optional().default([]),
-  stress_guide: z.string().optional(),
+  feedback: z.string().nullish().transform((v) => v ?? ""),
+  errors: z.array(z.string()).nullish().transform((v) => v ?? []),
+  stress_guide: z.string().nullish().transform((v) => v ?? undefined),
 });
 
 export async function POST(request: Request) {
@@ -90,6 +91,7 @@ BẮT BUỘC trả về định dạng JSON chính xác như sau, không kèm b�
             config: {
               responseMimeType: "application/json",
               temperature: 0.1,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           },
           AUDIO_MODELS_FALLBACK
@@ -157,6 +159,7 @@ BẮT BUỘC trả về JSON chính xác:
         config: {
           responseMimeType: "application/json",
           temperature: 0.2,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
       },
       AUDIO_MODELS_FALLBACK

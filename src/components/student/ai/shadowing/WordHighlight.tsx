@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { speakRussian } from '@/lib/tts';
 import type { WordAnalysis } from '@/types/shadowing';
 
 interface WordHighlightProps {
@@ -26,27 +27,8 @@ const statusLabels: Record<WordAnalysis['status'], string> = {
 export function WordHighlight({ words }: WordHighlightProps) {
   if (!words || words.length === 0) return null;
 
-  const playWord = async (word: string) => {
-    // Dừng âm thanh đang phát
-    if ((window as any).currentWordAudio) {
-      (window as any).currentWordAudio.pause();
-    }
-    
-    try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: word, voice: 'ru-RU-DmitryNeural' }) // Giọng DmitryNeural
-      });
-      if (!res.ok) return;
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      (window as any).currentWordAudio = audio;
-      audio.play();
-    } catch (e) {
-      console.error(e);
-    }
+  const playWord = (word: string) => {
+    void speakRussian(word, 0.9);
   };
 
   return (

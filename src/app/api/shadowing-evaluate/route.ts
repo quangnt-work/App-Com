@@ -3,6 +3,7 @@
 // Nghe trực tiếp audio học viên để chấm Trọng âm (Ударение), Biến âm (Редукция), Âm mềm/cứng
 
 import { NextResponse } from "next/server";
+import { ThinkingLevel } from "@google/genai";
 import { generateContentWithFallback, parseAIResponse, AUDIO_MODELS_FALLBACK } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
@@ -114,7 +115,7 @@ BẮT BUỘC trả về định dạng JSON thuần túy (không kèm markdown t
             config: {
               responseMimeType: "application/json",
               temperature: 0.1,
-              thinkingConfig: { thinkingBudget: 0 },
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           },
           AUDIO_MODELS_FALLBACK
@@ -170,7 +171,7 @@ BẮT BUỘC trả về JSON chính xác format sau:
         config: {
           responseMimeType: "application/json",
           temperature: 0.2,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
       },
       AUDIO_MODELS_FALLBACK

@@ -1,4 +1,4 @@
-import { GoogleGenAI, GenerateContentParameters, GenerateContentResponse } from "@google/genai";
+import { GoogleGenAI, GenerateContentParameters, GenerateContentResponse, ThinkingLevel } from "@google/genai";
 
 // Parse keys from both GEMINI_API_KEY and GEMINI_API_KEYS, deduplicating
 const envKey = process.env.GEMINI_API_KEY ? [process.env.GEMINI_API_KEY.trim()] : [];
@@ -35,6 +35,33 @@ export const TEXT_MODELS_FALLBACK = [
   "gemma-4-26b-a4b-it",
 ];
 
+function adaptConfigForModel(
+  config: GenerateContentParameters["config"],
+  model: string
+): GenerateContentParameters["config"] {
+  if (!config?.thinkingConfig) return config;
+
+  const { thinkingConfig, ...restConfig } = config;
+  if (model.startsWith("gemini-3")) {
+    return {
+      ...restConfig,
+      thinkingConfig: {
+        thinkingLevel: thinkingConfig.thinkingLevel ?? ThinkingLevel.MINIMAL,
+      },
+    };
+  }
+  if (model.startsWith("gemini-2.5")) {
+    return {
+      ...restConfig,
+      thinkingConfig: {
+        thinkingBudget: thinkingConfig.thinkingBudget ?? 0,
+      },
+    };
+  }
+  // Strip thinkingConfig for models/aliases that don't support it (e.g. gemma-*, *-latest)
+  return restConfig;
+}
+
 /**
  * Wrapper for generating content with Gemini.
  * It automatically rotates API keys and falls back across specified models if 429/503/404 errors occur.
@@ -60,6 +87,7 @@ export async function generateContentWithFallback(
       const gemini = new GoogleGenAI({ apiKey });
       const response = await gemini.models.generateContent({
         ...params,
+        config: adaptConfigForModel(params.config, modelToUse),
         model: modelToUse
       });
       return response;

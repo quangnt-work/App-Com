@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import stringSimilarity from 'string-similarity';
 import { EvaluationResult } from '@/types/ai-practice';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import { speakRussian, prefetchRussian, cancelSpeech } from '@/lib/tts';
 import { toast } from 'sonner';
 
 interface UseSpeechPracticeSessionOptions {
@@ -120,17 +121,34 @@ export function useSpeechPracticeSession({
   }, [transcript, audioBlob, currentTargetText]);
 
   useEffect(() => {
+    return () => {
+      cancelSpeech();
+    };
+  }, []);
+
+  // Prefetch TTS audio for current and next item to make "Nghe mẫu" instant
+  useEffect(() => {
+    if (currentTargetText) {
+      prefetchRussian(currentTargetText, 0.9);
+    }
+    const nextText = currentIndex + 1 < totalItems ? getTargetText(currentIndex + 1) : '';
+    if (nextText) {
+      prefetchRussian(nextText, 0.9);
+    }
+  }, [currentIndex, totalItems, currentTargetText, getTargetText]);
+
+  useEffect(() => {
     const justStopped = prevRecordingRef.current && !isRecording;
     prevRecordingRef.current = isRecording;
 
-    if (!justStopped) return;
+    if (!justStopped || isEvaluating) return;
 
     if (transcript.trim()) {
       evaluateSpeechLocally(transcript, currentTargetText);
     } else if (audioBlob && audioBlob.size > 0) {
       requestAiAnalysis();
     }
-  }, [isRecording, transcript, audioBlob, currentTargetText, evaluateSpeechLocally, requestAiAnalysis]);
+  }, [isRecording, isEvaluating, transcript, audioBlob, currentTargetText, evaluateSpeechLocally, requestAiAnalysis]);
 
   const toggleRecording = useCallback(() => {
     if (!isSupported) {
@@ -141,6 +159,7 @@ export function useSpeechPracticeSession({
     if (isRecording) {
       stopRecording();
     } else {
+      cancelSpeech();
       resetTranscript();
       setEvaluation(null);
       startRecording();
@@ -148,6 +167,7 @@ export function useSpeechPracticeSession({
   }, [isSupported, isRecording, stopRecording, resetTranscript, startRecording]);
 
   const handleNext = useCallback(() => {
+    cancelSpeech();
     if (isLastItem) {
       if (onCompleteRoute) {
         router.replace(onCompleteRoute);
@@ -163,9 +183,22 @@ export function useSpeechPracticeSession({
     (textToSpeak?: string) => {
       const text = textToSpeak ?? currentTargetText;
       if (!text) return;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ru-RU';
-      window.speechSynthesis.speak(utterance);
+      let toastId: string | number | undefined;
+      void speakRussian(text, 0.9, {
+        onLoadingStart: () => {
+          toastId = toast.loading('Đang tải giọng mẫu...');
+        },
+        onPlayStart: () => {
+          if (toastId !== undefined) toast.dismiss(toastId);
+        },
+        onError: () => {
+          if (toastId !== undefined) {
+            toast.error('Không thể phát giọng đọc mẫu.', { id: toastId });
+          } else {
+            toast.error('Không thể phát giọng đọc mẫu.');
+          }
+        },
+      });
     },
     [currentTargetText]
   );

@@ -70,23 +70,24 @@ export async function generateContentWithFallback(
       const errorString = errObj?.message?.toLowerCase() || JSON.stringify(error).toLowerCase();
       
       // Check for Rate Limit (429), Quota Exhausted, Service Unavailable (503), or Unavailable Model (404)
+      const isModelNotFound = status === 404 || errorString.includes("404") || errorString.includes("not found");
       if (
+        isModelNotFound ||
         status === 429 || 
         status === 503 || 
-        status === 404 ||
         errorString.includes("429") || 
         errorString.includes("503") || 
-        errorString.includes("404") ||
-        errorString.includes("not found") ||
         errorString.includes("quota") || 
         errorString.includes("high demand") ||
         errorString.includes("temporarily unavailable")
       ) {
         console.warn(`[Gemini Fallback] Attempt ${attempts + 1} failed with model ${modelToUse} (Key Index: ${currentKeyIndex === 0 ? API_KEYS.length - 1 : currentKeyIndex - 1}). Retrying with next model/key...`);
         attempts++;
-        // Exponential backoff delay (600ms, 1200ms, 2400ms...)
-        const delay = 600 * Math.pow(2, attempts - 1);
-        await new Promise(resolve => setTimeout(resolve, delay));
+        // Skip backoff delay on 404 (switch model immediately); apply exponential backoff for 429/503
+        if (!isModelNotFound) {
+          const delay = 600 * Math.pow(2, attempts - 1);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
         continue;
       }
       

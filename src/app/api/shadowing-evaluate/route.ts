@@ -114,6 +114,7 @@ BẮT BUỘC trả về định dạng JSON thuần túy (không kèm markdown t
             config: {
               responseMimeType: "application/json",
               temperature: 0.1,
+              thinkingConfig: { thinkingBudget: 0 },
             },
           },
           AUDIO_MODELS_FALLBACK
@@ -169,6 +170,7 @@ BẮT BUỘC trả về JSON chính xác format sau:
         config: {
           responseMimeType: "application/json",
           temperature: 0.2,
+          thinkingConfig: { thinkingBudget: 0 },
         },
       },
       AUDIO_MODELS_FALLBACK

@@ -214,10 +214,11 @@ export function useSpeechRecognition(lang: string = 'ru-RU'): SpeechRecognitionH
       setMediaStream(stream);
 
       const preferredMime = getSupportedMimeType();
-      const mediaRecorder = new MediaRecorder(
-        stream,
-        preferredMime ? { mimeType: preferredMime } : undefined
-      );
+      const recorderOptions: MediaRecorderOptions = {
+        audioBitsPerSecond: 48000, // 48 kbps keeps full speech clarity while cutting upload size ~3x
+        ...(preferredMime ? { mimeType: preferredMime } : {}),
+      };
+      const mediaRecorder = new MediaRecorder(stream, recorderOptions);
       mediaRecorderRef.current = mediaRecorder;
       mediaRecorderDoneRef.current = false;
       recognitionDoneRef.current = !recognitionRef.current;

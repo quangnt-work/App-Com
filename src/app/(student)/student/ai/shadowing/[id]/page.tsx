@@ -9,6 +9,7 @@ import shadowingData from '@/data/shadowing.json';
 
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useShadowingSession } from '@/hooks/useShadowingSession';
+import { speakRussian, prefetchRussian, cancelSpeech } from '@/lib/tts';
 import { SpeedControl } from '@/components/student/ai/shadowing/SpeedControl';
 import { WordHighlight } from '@/components/student/ai/shadowing/WordHighlight';
 import { ShadowingResult } from '@/components/student/ai/shadowing/ShadowingResult';
@@ -22,10 +23,9 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
   const resolvedParams = use(params);
   const topicId = resolvedParams.id;
   
-  const [topic, setTopic] = useState<any>(null);
+  const [topic, setTopic] = useState<{ id: string; title: string } | null>(null);
   const [sentences, setSentences] = useState<ShadowingSentence[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Fetch Topic và Sentences từ DB (hoặc JSON fallback)
   useEffect(() => {
@@ -78,7 +78,6 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
   const {
     currentIndex,
     currentSentence,
-    isBlindMode,
     totalSentences,
     currentPosition,
     isFinished,
@@ -95,6 +94,10 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
   } = useShadowingSession(sentences);
 
   const [speed, setSpeed] = useState<SpeechSpeed>('normal');
+  const speedRef = useRef<SpeechSpeed>(speed);
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
 
   // Speech recognition
   const {
@@ -112,95 +115,59 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
 
   // Removed old redirect effect, covered by loadData
 
-  const audioCache = useRef<Map<string, string>>(new Map());
-
-  // Cleanup speech synthesis and Blob URLs on unmount
+  // Cleanup speech synthesis and audio playback on unmount
   useEffect(() => {
     return () => {
-      window.speechSynthesis.cancel();
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      // Cleanup cached blobs
-      audioCache.current.forEach(url => URL.revokeObjectURL(url));
-      audioCache.current.clear();
+      cancelSpeech();
     };
   }, []);
 
-  const playAudio = useCallback(async (text: string, dbAudioUrl?: string, isPrefetch = false) => {
-    const rateNumber = SPEED_CONFIG[speed].rate;
-    const cacheKey = `${text}-${rateNumber}`;
+  const playAudio = useCallback(async (text: string, dbAudioUrl?: string) => {
+    const rateNumber = SPEED_CONFIG[speedRef.current].rate;
+    let toastId: string | number | undefined;
 
-    // Nếu không phải prefetch, dừng âm đang phát
-    if (!isPrefetch && audioRef.current) {
-      audioRef.current.pause();
-    }
-    
-    let finalUrl = dbAudioUrl;
-
-    if (!finalUrl) {
-      if (audioCache.current.has(cacheKey)) {
-        finalUrl = audioCache.current.get(cacheKey);
-      } else {
-        let toastId;
-        if (!isPrefetch) {
-           toastId = toast.loading('Đang tải giọng chuẩn...');
+    await speakRussian(text, rateNumber, {
+      dbAudioUrl,
+      onLoadingStart: () => {
+        toastId = toast.loading('Đang tải giọng chuẩn...');
+      },
+      onPlayStart: () => {
+        if (toastId !== undefined) {
+          toast.success('Đang phát âm thanh 🔊', { id: toastId });
         }
-        try {
-          const edgeRate = rateNumber >= 1 
-             ? `+${Math.round((rateNumber - 1) * 100)}%` 
-             : `${Math.round((rateNumber - 1) * 100)}%`;
-             
-          const res = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, rate: edgeRate, voice: 'ru-RU-DmitryNeural' })
-          });
-          
-          if (!res.ok) throw new Error('TTS failed');
-          
-          const blob = await res.blob();
-          finalUrl = URL.createObjectURL(blob);
-          audioCache.current.set(cacheKey, finalUrl);
-
-          if (!isPrefetch && toastId) toast.success('Đang phát âm thanh 🔊', { id: toastId });
-        } catch (error) {
-          if (!isPrefetch && toastId) toast.error('Lỗi tải giọng đọc mẫu', { id: toastId });
-          return;
+      },
+      onAutoplayBlocked: () => {
+        if (toastId !== undefined) {
+          toast.info('Nhấn nút Loa để nghe câu mẫu', { id: toastId });
+        } else {
+          toast.info('Nhấn nút Loa để nghe câu mẫu');
         }
-      }
-    }
+      },
+      onError: () => {
+        if (toastId !== undefined) {
+          toast.error('Trình duyệt không hỗ trợ phát giọng đọc mẫu', { id: toastId });
+        } else {
+          toast.error('Trình duyệt không hỗ trợ phát giọng đọc mẫu');
+        }
+      },
+    });
+  }, []);
 
-    if (!isPrefetch && finalUrl) {
-      try {
-        const audio = new Audio(finalUrl);
-        // Only set playbackRate if it's dbAudioUrl (since EdgeTTS already applied rate)
-        if (dbAudioUrl) audio.playbackRate = rateNumber;
-        audioRef.current = audio;
-        await audio.play();
-      } catch (e) {
-        console.error(e);
-      }
-    }
-  }, [speed]);
-
-  // Reset state when moving to a new sentence and Auto-play
+  // Reset state when moving to a new sentence and Auto-play (does not reset when changing speed)
   useEffect(() => {
     setCurrentEvaluation(null);
     resetTranscript();
 
-    // Auto-play audio for new sentence
     const timer = setTimeout(() => {
       if (currentSentence) {
-        playAudio(currentSentence.ru, (currentSentence as ShadowingSentence & { audio_url?: string }).audio_url);
+        playAudio(currentSentence.ru, currentSentence.audio_url);
 
         // PREFETCH NEXT SENTENCE
         const nextIndex = currentPosition + 1;
         if (nextIndex < totalSentences && sentences[nextIndex]) {
           const nextSentence = sentences[nextIndex];
-          if (!(nextSentence as any).audio_url) {
-            playAudio(nextSentence.ru, undefined, true);
+          if (!nextSentence.audio_url) {
+            prefetchRussian(nextSentence.ru, SPEED_CONFIG[speedRef.current].rate);
           }
         }
       }

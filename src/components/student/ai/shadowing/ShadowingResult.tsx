@@ -3,11 +3,12 @@
 import React, { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import type { ShadowingEvaluation, WordAnalysis } from '@/types/shadowing';
+import type { ShadowingEvaluation } from '@/types/shadowing';
 
 interface ShadowingResultProps {
   topicTitle: string;
   evaluations: (ShadowingEvaluation | null)[];
+  totalSentences?: number;
   maxCombo: number;
   totalAttempts: number;
   onRestart: () => void;
@@ -17,6 +18,7 @@ interface ShadowingResultProps {
 export function ShadowingResult({
   topicTitle,
   evaluations,
+  totalSentences,
   maxCombo,
   totalAttempts,
   onRestart,
@@ -24,16 +26,22 @@ export function ShadowingResult({
 }: ShadowingResultProps) {
   const router = useRouter();
 
-  // Calculate stats
+  const total = Math.max(totalSentences ?? 0, evaluations.length);
+
+  // Calculate stats (skipped sentences count as 0 and are included in weakIndices for retry)
   const stats = useMemo(() => {
-    const validScores = evaluations.filter((e): e is ShadowingEvaluation => e !== null);
-    const avgScore = validScores.length > 0
-      ? validScores.reduce((sum, e) => sum + e.score, 0) / validScores.length
-      : 0;
+    const validScores = evaluations.filter((e): e is ShadowingEvaluation => e !== null && e !== undefined);
+    const totalScore = validScores.reduce((sum, e) => sum + e.score, 0);
+    const avgScore = total > 0 ? totalScore / total : 0;
     const passedCount = validScores.filter(e => e.score >= 8).length;
-    const weakIndices = evaluations
-      .map((e, i) => (e && e.score < 7 ? i : -1))
-      .filter(i => i !== -1);
+
+    const weakIndices: number[] = [];
+    for (let i = 0; i < total; i++) {
+      const e = evaluations[i];
+      if (!e || e.score < 8) {
+        weakIndices.push(i);
+      }
+    }
 
     // Top wrong words
     const wrongWordMap = new Map<string, number>();
@@ -49,14 +57,18 @@ export function ShadowingResult({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5);
 
-    return { avgScore, passedCount, weakIndices, topWrongWords, total: evaluations.length };
-  }, [evaluations]);
+    return { avgScore, passedCount, weakIndices, topWrongWords, total };
+  }, [evaluations, total]);
 
-  // Chart data
-  const chartData = evaluations.map((e, i) => ({
-    name: `${i + 1}`,
-    score: e?.score ?? 0,
-  }));
+  // Chart data across all sentences (skipped = 0)
+  const chartData = useMemo(
+    () =>
+      Array.from({ length: total }, (_, i) => ({
+        name: `${i + 1}`,
+        score: evaluations[i]?.score ?? 0,
+      })),
+    [evaluations, total]
+  );
 
   // Rank
   const rank = useMemo(() => {
@@ -143,7 +155,7 @@ export function ShadowingResult({
             onClick={() => onRetryWeak(stats.weakIndices)}
             className="px-6 py-3 bg-orange-500 text-white font-bold rounded-xl hover:bg-orange-600 transition-colors"
           >
-            🔄 Luyện lại {stats.weakIndices.length} câu yếu
+            🔄 Luyện lại {stats.weakIndices.length} câu chưa đạt
           </button>
         )}
         <button

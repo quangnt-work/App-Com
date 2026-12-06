@@ -53,7 +53,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
   const [failuresOnCurrent, setFailuresOnCurrent] = useState(0);
 
   const [retryIndices, setRetryIndices] = useState<number[] | null>(null);
-  const retryPositionRef = useRef(0);
+  const [retryPosition, setRetryPosition] = useState(0);
 
   const [session, setSession] = useState<ShadowingSessionState>({
     scores: [],
@@ -63,10 +63,11 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     totalAttempts: 0,
   });
 
-  const actualIndex = retryIndices ? (retryIndices[retryPositionRef.current] ?? 0) : currentIndex;
+  const isRetryMode = retryIndices !== null;
+  const actualIndex = retryIndices ? (retryIndices[retryPosition] ?? 0) : currentIndex;
   const currentSentence = sentences ? sentences[actualIndex] : null;
   const totalSentences = retryIndices ? retryIndices.length : (sentences?.length ?? 0);
-  const currentPosition = retryIndices ? retryPositionRef.current : currentIndex;
+  const currentPosition = retryIndices ? retryPosition : currentIndex;
   
   // Dùng ref để giải quyết Race Condition (tránh set state khi đã qua câu khác)
   const evalIdRef = useRef(0);
@@ -86,10 +87,16 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     try {
       let evaluation: ShadowingEvaluation;
 
-      // Do luôn luôn Blind Mode, chúng ta sẽ ưu tiên AI, nếu lỗi mạng thì dự phòng bằng Offline WER
+      // Do luôn luôn Blind Mode, chúng ta sẽ ưu tiên AI, nếu lỗi mạng thì dự phòng bằng Offline WER (chỉ khi có studentText)
       try {
         evaluation = await evaluateWithAI(targetText, studentText, audioBlob);
       } catch {
+        if (!studentText.trim()) {
+          if (currentEvalId === evalIdRef.current) {
+            toast.error('Không thể kết nối AI để chấm âm thanh. Vui lòng thử lại.', { position: 'top-center' });
+          }
+          return;
+        }
         evaluation = evaluateOffline(targetText, studentText);
         if (currentEvalId === evalIdRef.current) {
           toast.error('AI không khả dụng, đánh giá offline.', { position: 'top-center' });
@@ -156,8 +163,8 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     setFailuresOnCurrent(0); // Reset số lần sai cho câu mới
     
     if (retryIndices) {
-      if (retryPositionRef.current < retryIndices.length - 1) {
-        retryPositionRef.current += 1;
+      if (retryPosition < retryIndices.length - 1) {
+        setRetryPosition(prev => prev + 1);
         setCurrentIndex(prev => prev + 1);
       } else {
         setIsFinished(true);
@@ -169,7 +176,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
         setIsFinished(true);
       }
     }
-  }, [retryIndices, currentIndex, sentences]);
+  }, [retryIndices, retryPosition, currentIndex, sentences]);
 
   const handleRestart = useCallback(() => {
     evalIdRef.current++;
@@ -179,7 +186,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     setCurrentIndex(0);
     setIsFinished(false);
     setRetryIndices(null);
-    retryPositionRef.current = 0;
+    setRetryPosition(0);
     setFailuresOnCurrent(0);
     setCurrentEvaluation(null);
     setSession({
@@ -197,7 +204,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     setIsEvaluating(false);
     
     setRetryIndices(weakIndices);
-    retryPositionRef.current = 0;
+    setRetryPosition(0);
     setCurrentIndex(0);
     setIsFinished(false);
     setFailuresOnCurrent(0);
@@ -209,6 +216,7 @@ export function useShadowingSession(sentences: ShadowingSentence[]) {
     currentIndex,
     currentSentence,
     isBlindMode,
+    isRetryMode,
     showHint,
     failuresOnCurrent,
     totalSentences,

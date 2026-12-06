@@ -8,19 +8,21 @@ import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 
 const EvaluationSchema = z.object({
-  score: z.number().min(0).max(10),
-  transcript: z.string().optional().default(""),
-  word_analysis: z.array(
-    z.object({
-      word: z.string(),
-      status: z.enum(["correct", "wrong", "wrong_stress", "missing", "extra"]),
-      expected: z.string().optional(),
-      note: z.string().optional(),
-    })
-  ),
-  feedback: z.string(),
-  pronunciation_tips: z.string().optional(),
-  stress_guide: z.string().optional(),
+  score: z.coerce.number().min(0).max(10),
+  transcript: z.string().nullish().transform((v) => v ?? ""),
+  word_analysis: z
+    .array(
+      z.object({
+        word: z.string(),
+        status: z.enum(["correct", "wrong", "wrong_stress", "missing", "extra"]),
+        expected: z.string().nullish().transform((v) => v ?? undefined),
+        note: z.string().nullish().transform((v) => v ?? undefined),
+      })
+    )
+    .default([]),
+  feedback: z.string().nullish().transform((v) => v ?? ""),
+  pronunciation_tips: z.string().nullish().transform((v) => v ?? ""),
+  stress_guide: z.string().nullish().transform((v) => v ?? ""),
 });
 
 export async function POST(request: Request) {

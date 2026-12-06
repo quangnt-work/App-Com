@@ -29,27 +29,31 @@ const compareLevels = (a: string, b: string) => {
 
 export default async function ShadowingListPage({ searchParams }: ShadowingPageProps) {
   const params = await searchParams;
-  const currentPage = Number(params?.page) || 1;
+  const currentPage = Math.max(1, Number(params?.page) || 1);
   const pageSize = 8;
 
   const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  const user = session?.user;
+  const { data: { user } } = await supabase.auth.getUser();
 
-  const { data: dbTopics, error } = await supabase
-    .from('shadowing_topics')
-    .select('*, shadowing_sentences(id, ru, order_index)')
-    .order('created_at', { ascending: false });
+  const [topicsResult, historyResult] = await Promise.all([
+    supabase
+      .from('shadowing_topics')
+      .select('*, shadowing_sentences(id, ru, order_index)')
+      .order('created_at', { ascending: false }),
+    user?.id
+      ? supabase
+          .from('shadowing_history')
+          .select('topic_id, score')
+          .eq('user_id', user.id)
+      : Promise.resolve({ data: [] as Array<{ topic_id: string; score: number }> }),
+  ]);
+
+  const { data: dbTopics, error } = topicsResult;
+  const historyData = historyResult.data;
 
   if (error) {
     console.error('Error loading shadowing topics:', error);
   }
-
-  // Lấy lịch sử để kiểm tra chủ đề nào đã học và điểm số cao nhất
-  const { data: historyData } = await supabase
-    .from('shadowing_history')
-    .select('topic_id, score')
-    .eq('user_id', user?.id || '');
 
   const historyScores = new Map<string, number>();
   (historyData || []).forEach(h => {

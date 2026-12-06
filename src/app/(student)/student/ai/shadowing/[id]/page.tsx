@@ -78,6 +78,7 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
   const {
     currentIndex,
     currentSentence,
+    isRetryMode,
     totalSentences,
     currentPosition,
     isFinished,
@@ -176,34 +177,40 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
     return () => clearTimeout(timer);
   }, [currentIndex, currentSentence, playAudio, resetTranscript, setCurrentEvaluation, currentPosition, totalSentences, sentences]);
 
-  // Evaluate when recording stops and we have a transcript or audio
+  // Evaluate once when recording transitions from true -> false and we have transcript or audio
+  const prevRecordingRef = useRef(false);
   useEffect(() => {
+    const justStopped = prevRecordingRef.current && !isRecording;
+    prevRecordingRef.current = isRecording;
+    if (!justStopped || isEvaluating || currentEvaluation || !currentSentence) return;
+
     const fullTranscript = (transcript + ' ' + interimTranscript).trim();
-    if (!isRecording && (fullTranscript || audioBlob) && currentSentence && !currentEvaluation) {
+    if (fullTranscript || audioBlob) {
       handleEvaluation(fullTranscript, currentSentence.ru, audioBlob);
     }
-  }, [isRecording, transcript, interimTranscript, audioBlob, currentSentence, currentEvaluation, handleEvaluation]);
+  }, [isRecording, isEvaluating, transcript, interimTranscript, audioBlob, currentSentence, currentEvaluation, handleEvaluation]);
 
   const hasSavedHistory = useRef(false);
   useEffect(() => {
     async function saveHistory() {
-      if (!isFinished || hasSavedHistory.current || !topic) return;
+      if (!isFinished || hasSavedHistory.current || !topic || isRetryMode) return;
       hasSavedHistory.current = true;
       try {
         const supabase = createClient();
-        const { data: { session: authSession } } = await supabase.auth.getSession();
-        if (!authSession?.user) return;
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
         
         const validScores = session.scores.filter(s => s !== undefined && s !== null);
         const totalScore = validScores.reduce((acc, curr) => acc + curr, 0);
-        const avgScore = validScores.length > 0 ? (totalScore / validScores.length) * 10 : 0; // Convert 10 scale to 100 scale
+        const denominator = sentences.length > 0 ? sentences.length : totalSentences;
+        const avgScore = denominator > 0 ? (totalScore / denominator) * 10 : 0; // Convert 10 scale to 100 scale across all sentences
 
         const { error } = await supabase.from('shadowing_history').insert({
-          user_id: authSession.user.id,
+          user_id: user.id,
           topic_id: topic.id,
           topic_title: topic.title,
           score: Math.round(avgScore),
-          total_sentences: totalSentences,
+          total_sentences: denominator,
           completed_sentences: validScores.length
         });
 
@@ -222,17 +229,18 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
     } else {
       hasSavedHistory.current = false;
     }
-  }, [isFinished, topic, session.scores, totalSentences]);
+  }, [isFinished, isRetryMode, topic, session.scores, sentences.length, totalSentences]);
 
 
   const toggleRecording = useCallback(() => {
     if (!isSupported) {
-      toast.error('Trình duyệt không hỗ trợ nhận diện giọng nói. Hãy dùng Chrome.');
+      toast.error('Trình duyệt không hỗ trợ ghi âm. Vui lòng dùng Chrome, Edge hoặc Safari.');
       return;
     }
     if (isRecording) {
       stopRecording();
     } else {
+      cancelSpeech();
       setCurrentEvaluation(null);
       resetTranscript();
       startRecording();
@@ -261,6 +269,7 @@ export default function ShadowingRoomPage({ params }: { params: Promise<{ id: st
           <ShadowingResult
             topicTitle={topic.title}
             evaluations={session.evaluations}
+            totalSentences={sentences.length}
             maxCombo={session.maxCombo}
             totalAttempts={session.totalAttempts}
             onRestart={handleRestart}

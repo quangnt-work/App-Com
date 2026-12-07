@@ -75,67 +75,101 @@ export default async function HomePage() {
         <div className="absolute inset-0 bg-slate-900/10 backdrop-brightness-95" />
       </div>
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-3 sm:py-5 relative z-10">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-4 sm:py-6 relative z-10">
         <div className="max-w-6xl w-full flex flex-col items-center">
-          
-          {/* Top Banner Quân Chủng & Khoa (Theo Mục 1) */}
-          <div className="mb-3 sm:mb-4 text-center">
-            <div className="inline-block bg-[#1a5286]/95 backdrop-blur-md text-[#FFD700] px-6 sm:px-10 py-2 sm:py-2.5 rounded-2xl shadow-xl border border-blue-400/40">
-              <h1 className="text-xs sm:text-sm md:text-lg font-black tracking-wider uppercase drop-shadow-xs">
-                TRƯỜNG CAO ĐẲNG KỸ THUẬT PHÒNG KHÔNG-KHÔNG QUÂN
-              </h1>
-              <h2 className="text-[11px] sm:text-xs md:text-sm font-extrabold tracking-widest uppercase mt-0.5 text-amber-300">
-                KHOA CƠ BẢN-CƠ SỞ
-              </h2>
-            </div>
-          </div>
-
-          {/* Logo ứng dụng Quyết Thắng cánh vàng CĐKT PK-KQ (Trung tâm) */}
-          <div className="mb-4 sm:mb-6 flex justify-center">
-            <div className="relative w-56 sm:w-72 md:w-80 h-16 sm:h-20 md:h-24 drop-shadow-2xl hover:scale-105 transition-transform duration-300">
-              <Image
-                src="/logo-app.png"
-                alt="Logo Trường CĐKT PK-KQ"
-                fill
-                priority
-                sizes="(max-width: 768px) 240px, 320px"
-                className="object-contain"
-              />
-            </div>
-          </div>
-
-          {/* Grid 4 Feature Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 md:gap-6 w-full">
-            {features.map((item) => (
-              <div 
-                key={item.id}
-                className="group bg-white/85 backdrop-blur-xl rounded-[24px] p-5 sm:p-6 shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-white/70 hover:shadow-[0_20px_40px_rgb(0,0,0,0.12)] hover:-translate-y-1.5 transition-all duration-300 flex flex-col text-center relative overflow-hidden"
-              >
-                {/* Icon */}
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3.5 transition-colors duration-300 ${item.iconStyles}`}>
-                  {item.icon}
+          {/* Bố cục 2 cột: Trái (Banner + Ảnh trường), Phải (Logo + Các card chức năng xếp dọc) */}
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-stretch">
+            
+            {/* Cột trái: Top Banner Quân Chủng & Khoa + Ảnh tòa nhà trường */}
+            <div className="lg:col-span-7 flex flex-col gap-3 sm:gap-4">
+              {/* Top Banner Quân Chủng & Khoa (Theo Mục 1) */}
+              <div className="text-center">
+                <div className="w-full bg-[#1a5286]/95 backdrop-blur-md text-[#FFD700] px-5 sm:px-8 py-2.5 sm:py-3 rounded-2xl shadow-xl border border-blue-400/40">
+                  <h1 className="text-xs sm:text-sm md:text-base lg:text-lg font-black tracking-wider uppercase drop-shadow-xs">
+                    TRƯỜNG CAO ĐẲNG KỸ THUẬT PHÒNG KHÔNG-KHÔNG QUÂN
+                  </h1>
+                  <h2 className="text-[11px] sm:text-xs md:text-sm font-extrabold tracking-widest uppercase mt-0.5 text-amber-300">
+                    KHOA CƠ BẢN-CƠ SỞ
+                  </h2>
                 </div>
-                
-                {/* Title & Russian Subtitle */}
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight mb-0.5">
-                  {item.title}
-                </h2>
-                <p className="text-[10px] sm:text-[11px] font-bold text-slate-400/90 mb-2 tracking-[0.2em] uppercase">
-                  {item.ruTitle}
-                </p>
-                <p className="text-xs text-slate-500 leading-relaxed mb-6 min-h-[36px] font-medium">
-                  {item.desc}
-                </p>
-                
-                {/* Action Link */}
-                <Link 
-                  href={user ? item.href : "/login"}
-                  className={`mt-auto w-full flex items-center justify-center text-white font-bold py-3 rounded-xl shadow-xs hover:shadow-md transition-all uppercase tracking-wider text-xs ${item.buttonStyles}`}
-                >
-                  {item.buttonLabel}
-                </Link>
               </div>
-            ))}
+
+              {/* Ảnh Trường Cao đẳng Kỹ thuật Phòng không - Không quân */}
+              <div className="flex-1 bg-white/85 backdrop-blur-xl rounded-[24px] p-2 sm:p-2.5 shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-white/70 flex flex-col">
+                <div className="relative w-full aspect-[3/2] lg:aspect-auto lg:flex-1 lg:min-h-[340px] rounded-[18px] overflow-hidden">
+                  <Image
+                    src="/school-building.jpg"
+                    alt="Trường Cao đẳng Kỹ thuật Phòng không - Không quân"
+                    fill
+                    priority
+                    sizes="(max-width: 1024px) 100vw, 58vw"
+                    className="object-cover object-center"
+                    quality={90}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Cột phải: Logo + Danh sách 4 Feature Cards xếp dọc */}
+            <div className="lg:col-span-5 flex flex-col justify-between gap-3 sm:gap-3.5">
+              {/* Logo ứng dụng Quyết Thắng cánh vàng CĐKT PK-KQ */}
+              <div className="flex flex-col items-center justify-center gap-2">
+                <div className="relative w-48 sm:w-56 md:w-64 h-14 sm:h-16 md:h-20 drop-shadow-2xl hover:scale-105 transition-transform duration-300">
+                  <Image
+                    src="/logo-app.png"
+                    alt="Logo Trường CĐKT PK-KQ"
+                    fill
+                    priority
+                    sizes="(max-width: 768px) 224px, 256px"
+                    className="object-contain"
+                  />
+                </div>
+                <div className="px-4 py-1.5 rounded-xl bg-white/85 backdrop-blur-xl border border-white/80 shadow-xs text-center">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#1a5286] tracking-wide uppercase">
+                    Phần mềm dạy học Tiếng Nga
+                  </p>
+                </div>
+              </div>
+
+              {/* Stack 4 Feature Cards theo chiều dọc */}
+              <div className="flex flex-col gap-3 w-full">
+                {features.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={user ? item.href : "/login"}
+                    className="group bg-white/85 backdrop-blur-xl rounded-[20px] p-3.5 sm:p-4 shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-white/70 hover:shadow-[0_20px_40px_rgb(0,0,0,0.12)] hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-3.5 relative overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {/* Icon */}
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-colors duration-300 ${item.iconStyles}`}>
+                      {item.icon}
+                    </div>
+
+                    {/* Title, Russian Subtitle & Description */}
+                    <div className="flex-1 min-w-0 text-left">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+                          {item.title}
+                        </h2>
+                        <span className="text-[10px] font-bold text-slate-400/90 tracking-[0.15em] uppercase">
+                          {item.ruTitle}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 leading-snug mt-0.5 font-medium line-clamp-2">
+                        {item.desc}
+                      </p>
+                    </div>
+
+                    {/* Action Button (đồng nhất kích thước trên toàn bộ thẻ) */}
+                    <span
+                      className={`shrink-0 w-28 sm:w-32 h-9 sm:h-10 flex items-center justify-center text-white font-bold rounded-xl shadow-xs group-hover:shadow-md transition-all uppercase tracking-wider text-[11px] sm:text-xs whitespace-nowrap ${item.buttonStyles}`}
+                    >
+                      {item.buttonLabel}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
           </div>
 
           {/* Floating Stats Strip */}
